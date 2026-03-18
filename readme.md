@@ -98,12 +98,12 @@ uv run poloa --help
 
 ## Options
 
-- `-o, --output` - Output file path (default: log_analysis_summary.json)
-- `-f, --format` - Export format: `json` or `csv` (default: json)
+- `-o, --output` - Output file path (default: `log_analysis_summary.<format>`)
+- `-f, --format` - Export format: `json` or `csv` (defaults to config, otherwise `json`)
 - `-t, --slow-query-threshold` - Slow query threshold in milliseconds (default: 3000)
 - `-s, --security-threshold` - Connection issue threshold for security alerts (default: 30)
 - `-c, --config` - Path to YAML configuration file (optional)
-- `--export-all` - Export all log entries (applies to both JSON and CSV formats)
+- `--export-all/--no-export-all` - Include all parsed log entries in JSON export (defaults to config)
 
 ## Configuration File
 
@@ -123,6 +123,10 @@ display:
 export:
   default_format: "json"
   include_all_entries: false
+
+patterns:
+  log_format: "default"
+  custom_pattern: null
 ```
 
 The tool will automatically search for config files in:

@@ -11,7 +11,7 @@ thresholds:
 
 # Display settings for terminal output
 display:
-  # Color scheme (currently only 'default' is supported)
+  # Color scheme: 'default' or a monochrome value such as 'monochrome'
   color_scheme: "default"
 
   # Show emoji icons in output
