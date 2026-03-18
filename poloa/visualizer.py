@@ -29,7 +29,22 @@ class LogVisualizer:
         """
         self.analyzer = analyzer
         self.config = config
-        self.console = Console()
+        self.max_items_per_table = config.max_items_per_table if config else 10
+        self.show_emojis = config.show_emojis if config else True
+        self.console = Console(no_color=self._is_monochrome())
+
+    def _is_monochrome(self) -> bool:
+        """Return True when output should avoid terminal colors."""
+        if not self.config:
+            return False
+
+        return self.config.color_scheme.lower() in {'mono', 'monochrome', 'plain', 'none'}
+
+    def _title(self, emoji: str, text: str) -> str:
+        """Return a title with optional emoji based on configuration."""
+        if self.show_emojis:
+            return f"{emoji} {text}"
+        return text
 
     def render_summary(self):
         """Print a beautifully formatted summary of the parsed log file using Rich"""
@@ -45,23 +60,25 @@ class LogVisualizer:
         console.print()
 
         # Overall Statistics Table
-        stats_table = Table(title="📊 Overall Statistics", box=box.ROUNDED, show_header=False)
+        stats_table = Table(title=self._title("📊", "Overall Statistics"), box=box.ROUNDED, show_header=False)
         stats_table.add_column("Metric", style="cyan", width=25)
         stats_table.add_column("Value", style="green bold", justify="right")
 
         stats = self.analyzer.stats
         stats_table.add_row("Total lines", f"{stats['total_lines']:,}")
         stats_table.add_row("Parsed entries", f"{stats['parsed_lines']:,}")
+        stats_table.add_row("Continuation lines", f"{stats['continuation_lines']:,}")
         stats_table.add_row("Unparsed lines", f"{stats['unparsed_lines']:,}")
 
-        parse_rate = (stats['parsed_lines'] / stats['total_lines'] * 100) if stats['total_lines'] > 0 else 0
+        parseable_lines = stats['parsed_lines'] + stats['unparsed_lines']
+        parse_rate = (stats['parsed_lines'] / parseable_lines * 100) if parseable_lines > 0 else 0
         stats_table.add_row("Parse rate", f"{parse_rate:.1f}%")
 
         console.print(stats_table)
         console.print()
 
         # Log Levels Table
-        levels_table = Table(title="📈 Log Levels Distribution", box=box.ROUNDED)
+        levels_table = Table(title=self._title("📈", "Log Levels Distribution"), box=box.ROUNDED)
         levels_table.add_column("Level", style="cyan")
         levels_table.add_column("Count", justify="right", style="yellow")
         levels_table.add_column("Percentage", justify="right", style="green")
@@ -89,11 +106,11 @@ class LogVisualizer:
 
         # Top Databases Table
         if stats['database_counts']:
-            db_table = Table(title="🗄️  Top Databases", box=box.ROUNDED)
+            db_table = Table(title=self._title("🗄️", "Top Databases"), box=box.ROUNDED)
             db_table.add_column("Database", style="cyan")
             db_table.add_column("Entries", justify="right", style="yellow")
 
-            for db, count in self.analyzer.get_top_databases(5):
+            for db, count in self.analyzer.get_top_databases(self.max_items_per_table):
                 db_table.add_row(db, f"{count:,}")
 
             console.print(db_table)
@@ -101,11 +118,11 @@ class LogVisualizer:
 
         # Top Users Table
         if stats['user_counts']:
-            user_table = Table(title="👥 Top Users", box=box.ROUNDED)
+            user_table = Table(title=self._title("👥", "Top Users"), box=box.ROUNDED)
             user_table.add_column("User", style="cyan")
             user_table.add_column("Entries", justify="right", style="yellow")
 
-            for user, count in self.analyzer.get_top_users(5):
+            for user, count in self.analyzer.get_top_users(self.max_items_per_table):
                 user_table.add_row(user, f"{count:,}")
 
             console.print(user_table)
@@ -113,11 +130,11 @@ class LogVisualizer:
 
         # Top IP Addresses Table
         if stats['ip_counts']:
-            ip_table = Table(title="🌐 Top IP Addresses", box=box.ROUNDED)
+            ip_table = Table(title=self._title("🌐", "Top IP Addresses"), box=box.ROUNDED)
             ip_table.add_column("IP Address", style="cyan")
             ip_table.add_column("Entries", justify="right", style="yellow")
 
-            for ip, count in self.analyzer.get_top_ips(5):
+            for ip, count in self.analyzer.get_top_ips(self.max_items_per_table):
                 ip_table.add_row(ip, f"{count:,}")
 
             console.print(ip_table)
@@ -128,7 +145,7 @@ class LogVisualizer:
         if errors:
             error_panel = Panel(
                 f"[bold red]{len(errors)}[/bold red] errors and fatal messages found",
-                title="❌ Errors and Fatals",
+                title=self._title("❌", "Errors and Fatals"),
                 border_style="red",
                 box=box.ROUNDED
             )
@@ -140,7 +157,7 @@ class LogVisualizer:
             error_table.add_column("Database", style="cyan", width=15)
             error_table.add_column("Message", style="white")
 
-            for error in errors[:5]:
+            for error in errors[:self.max_items_per_table]:
                 msg = error.message[:80] + "..." if len(error.message) > 80 else error.message
                 error_table.add_row(
                     error.timestamp,
@@ -158,7 +175,7 @@ class LogVisualizer:
         if slow_queries:
             slow_panel = Panel(
                 f"[bold yellow]{len(slow_queries)}[/bold yellow] queries slower than {threshold_ms/1000}s",
-                title=f"🐌 Slow Queries (>{threshold_ms/1000}s)",
+                title=self._title("🐌", f"Slow Queries (>{threshold_ms/1000}s)"),
                 border_style="yellow",
                 box=box.ROUNDED
             )
@@ -170,7 +187,7 @@ class LogVisualizer:
             slow_table.add_column("Database", style="cyan", width=15)
             slow_table.add_column("Query", style="white", overflow="fold")
 
-            for duration, entry, parameters, expanded_query in slow_queries[:10]:
+            for duration, entry, parameters, expanded_query in slow_queries[:self.max_items_per_table]:
                 query_text = expanded_query or entry.message
                 if parameters and expanded_query:
                     query_text = f"{expanded_query}\n[dim]-- parameters: {parameters}[/dim]"
@@ -202,7 +219,7 @@ class LogVisualizer:
 
             conn_panel = Panel(
                 f"[bold orange1]{len(conn_issues)}[/bold orange1] connection-related issues detected",
-                title="🔌 Connection Issues",
+                title=self._title("🔌", "Connection Issues"),
                 border_style="orange1",
                 box=box.ROUNDED
             )
@@ -223,7 +240,7 @@ class LogVisualizer:
         if deadlocks:
             deadlock_panel = Panel(
                 f"[bold red]{len(deadlocks)}[/bold red] deadlock events detected",
-                title="🔒 Deadlocks",
+                title=self._title("🔒", "Deadlocks"),
                 border_style="red",
                 box=box.ROUNDED
             )
@@ -233,7 +250,8 @@ class LogVisualizer:
                 deadlock_info = f"[bold]Deadlock #{i}[/bold]\n"
                 deadlock_info += f"[dim]Time:[/dim] {dl.timestamp}\n"
                 deadlock_info += f"[dim]Database:[/dim] {dl.database}\n"
-                deadlock_info += f"[dim]Processes:[/dim] {dl.process1_pid} ⚔️  {dl.process2_pid}\n"
+                separator = "⚔️ " if self.show_emojis else "vs."
+                deadlock_info += f"[dim]Processes:[/dim] {dl.process1_pid} {separator} {dl.process2_pid}\n"
 
                 if dl.lock_info:
                     lock_preview = dl.lock_info[:100] + "..." if len(dl.lock_info) > 100 else dl.lock_info
@@ -256,12 +274,12 @@ class LogVisualizer:
         checkpoints = self.analyzer.get_checkpoint_info()
         vacuums = self.analyzer.get_vacuum_info()
 
-        summary_table = Table(title="📋 Additional Metrics", box=box.ROUNDED, show_header=False)
+        summary_table = Table(title=self._title("📋", "Additional Metrics"), box=box.ROUNDED, show_header=False)
         summary_table.add_column("Metric", style="cyan", width=30)
         summary_table.add_column("Count", style="green bold", justify="right")
 
-        summary_table.add_row("💾 Checkpoints", f"{len(checkpoints):,}")
-        summary_table.add_row("🧹 Autovacuum Operations", f"{len(vacuums):,}")
+        summary_table.add_row(self._title("💾", "Checkpoints"), f"{len(checkpoints):,}")
+        summary_table.add_row(self._title("🧹", "Autovacuum Operations"), f"{len(vacuums):,}")
 
         console.print(summary_table)
         console.print()
@@ -272,7 +290,7 @@ class LogVisualizer:
 
         console.print()
         console.print(Panel.fit(
-            "[bold magenta]🔍 Detailed Analysis[/bold magenta]",
+            f"[bold magenta]{self._title('🔍', 'Detailed Analysis')}[/bold magenta]",
             border_style="magenta",
             box=box.DOUBLE
         ))
@@ -282,12 +300,16 @@ class LogVisualizer:
         conn_issues = self.analyzer.get_connection_issues()
         ip_issues = Counter(e.ip for e in conn_issues if e.ip)
 
-        threat_ips = [(ip, count) for ip, count in ip_issues.most_common(10) if count > security_threshold]
+        threat_ips = [
+            (ip, count)
+            for ip, count in ip_issues.most_common(self.max_items_per_table)
+            if count > security_threshold
+        ]
 
         if threat_ips:
             threat_panel = Panel(
                 f"[bold red]{len(threat_ips)}[/bold red] IP addresses with suspicious activity detected",
-                title=f"🚨 Potential Security Threats (>{security_threshold} connection issues)",
+                title=self._title("🚨", f"Potential Security Threats (>{security_threshold} connection issues)"),
                 border_style="red",
                 box=box.ROUNDED
             )
@@ -306,13 +328,17 @@ class LogVisualizer:
                 else:
                     severity = "🟡 MEDIUM"
 
+                if not self.show_emojis:
+                    severity = severity.split(" ", 1)[1]
+
                 threat_table.add_row(ip, f"{count:,}", severity)
 
             console.print(threat_table)
         else:
             safe_panel = Panel(
-                f"[bold green]✓[/bold green] No IPs with more than {security_threshold} connection issues found",
-                title=f"🚨 Potential Security Threats (>{security_threshold} connection issues)",
+                f"[bold green]{'✓' if self.show_emojis else 'OK'}[/bold green] "
+                f"No IPs with more than {security_threshold} connection issues found",
+                title=self._title("🚨", f"Potential Security Threats (>{security_threshold} connection issues)"),
                 border_style="green",
                 box=box.ROUNDED
             )
@@ -330,7 +356,7 @@ class LogVisualizer:
         if constraint_errors:
             constraint_panel = Panel(
                 f"[bold yellow]{len(constraint_errors)}[/bold yellow] constraint violations detected",
-                title="⚠️  Database Constraint Violations",
+                title=self._title("⚠️", "Database Constraint Violations"),
                 border_style="yellow",
                 box=box.ROUNDED
             )
@@ -341,7 +367,7 @@ class LogVisualizer:
             constraint_table.add_column("Database", style="cyan", width=15)
             constraint_table.add_column("Violation", style="white")
 
-            for error in constraint_errors[:10]:
+            for error in constraint_errors[:self.max_items_per_table]:
                 msg = error.message[:70] + "..." if len(error.message) > 70 else error.message
                 constraint_table.add_row(
                     error.timestamp,
@@ -352,8 +378,8 @@ class LogVisualizer:
             console.print(constraint_table)
         else:
             no_violations_panel = Panel(
-                "[bold green]✓[/bold green] No constraint violations found",
-                title="⚠️  Database Constraint Violations",
+                f"[bold green]{'✓' if self.show_emojis else 'OK'}[/bold green] No constraint violations found",
+                title=self._title("⚠️", "Database Constraint Violations"),
                 border_style="green",
                 box=box.ROUNDED
             )

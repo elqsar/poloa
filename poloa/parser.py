@@ -9,7 +9,7 @@ import re
 from collections import Counter
 from typing import List, Optional
 
-from poloa.models import LogEntry
+from poloa.models import Config, LogEntry
 
 
 class PostgreSQLLogParser:
@@ -28,13 +28,16 @@ class PostgreSQLLogParser:
         r'(?P<message>.+)$'
     )
 
-    def __init__(self, filepath: str):
+    def __init__(self, filepath: str, config: Optional[Config] = None):
         """Initialize parser with log file path"""
         self.filepath = filepath
+        self.config = config
+        self.log_pattern = self._compile_pattern(config)
         self.entries: List[LogEntry] = []
         self.stats = {
             'total_lines': 0,
             'parsed_lines': 0,
+            'continuation_lines': 0,
             'unparsed_lines': 0,
             'level_counts': Counter(),
             'database_counts': Counter(),
@@ -42,22 +45,34 @@ class PostgreSQLLogParser:
             'ip_counts': Counter(),
         }
 
+    @classmethod
+    def _compile_pattern(cls, config: Optional[Config]) -> re.Pattern:
+        """Compile the configured log pattern or fall back to the default one."""
+        if config and config.log_format == 'custom' and config.custom_pattern:
+            try:
+                return re.compile(config.custom_pattern)
+            except re.error as exc:
+                print(f"Warning: Invalid custom log pattern; using default parser instead: {exc}")
+
+        return cls.LOG_PATTERN
+
     def parse_line(self, line: str) -> Optional[LogEntry]:
         """Parse a single log line into a LogEntry object"""
-        match = self.LOG_PATTERN.match(line.strip())
+        stripped_line = line.strip()
+        match = self.log_pattern.match(stripped_line)
         if match:
-            data = match.groupdict()
+            data = match.groupdict(default=None)
             return LogEntry(
-                timestamp=data['timestamp'],
-                timezone=data['timezone'],
-                ip=data['ip'],
-                port=data['port'],
-                user=data['user'],
-                database=data['database'],
-                pid=data['pid'],
-                level=data['level'],
-                message=data['message'],
-                raw_line=line.strip()
+                timestamp=data.get('timestamp') or '',
+                timezone=data.get('timezone') or '',
+                ip=data.get('ip'),
+                port=data.get('port'),
+                user=data.get('user'),
+                database=data.get('database'),
+                pid=data.get('pid') or '',
+                level=(data.get('level') or 'LOG').upper(),
+                message=data.get('message') or stripped_line,
+                raw_line=stripped_line
             )
         return None
 
@@ -89,11 +104,13 @@ class PostgreSQLLogParser:
                 if entry.ip:
                     self.stats['ip_counts'][entry.ip] += 1
             else:
-                self.stats['unparsed_lines'] += 1
                 # Likely a continuation line (starts with tab or spaces)
                 # Append to the last entry's message if it exists
                 if self.entries and (line.startswith('\t') or line.startswith('  ')):
+                    self.stats['continuation_lines'] += 1
                     self.entries[-1].message += '\n' + line.strip()
+                else:
+                    self.stats['unparsed_lines'] += 1
 
         print(f"Parsed {self.stats['parsed_lines']} out of {self.stats['total_lines']} lines")
         return self

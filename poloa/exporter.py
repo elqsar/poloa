@@ -40,6 +40,7 @@ class LogExporter:
                 'stats': {
                     'total_lines': self.analyzer.stats['total_lines'],
                     'parsed_lines': self.analyzer.stats['parsed_lines'],
+                    'continuation_lines': self.analyzer.stats['continuation_lines'],
                     'unparsed_lines': self.analyzer.stats['unparsed_lines'],
                     'level_counts': dict(self.analyzer.stats['level_counts']),
                     'database_counts': dict(self.analyzer.stats['database_counts']),
@@ -53,6 +54,7 @@ class LogExporter:
                 'stats': {
                     'total_lines': self.analyzer.stats['total_lines'],
                     'parsed_lines': self.analyzer.stats['parsed_lines'],
+                    'continuation_lines': self.analyzer.stats['continuation_lines'],
                     'unparsed_lines': self.analyzer.stats['unparsed_lines'],
                     'level_counts': dict(self.analyzer.stats['level_counts']),
                     'database_counts': dict(self.analyzer.stats['database_counts']),

@@ -16,16 +16,16 @@ from poloa.config import ConfigManager
 
 @click.command()
 @click.argument('log_file', type=click.Path(exists=True, readable=True))
-@click.option('--output', '-o', default='log_analysis_summary.json',
-              help='Output file path (default: log_analysis_summary.json)')
+@click.option('--output', '-o',
+              help='Output file path (defaults to log_analysis_summary.<format>)')
 @click.option('--format', '-f', type=click.Choice(['json', 'csv'], case_sensitive=False),
-              default='json', help='Export format: json or csv (default: json)')
-@click.option('--export-all', is_flag=True,
-              help='Export all log entries (applies to JSON and CSV)')
-@click.option('--slow-query-threshold', '-t', default=3000.0, type=float,
-              help='Slow query threshold in milliseconds (default: 3000)')
-@click.option('--security-threshold', '-s', default=30, type=int,
-              help='Connection issue threshold for security alerts (default: 30)')
+              default=None, help='Export format: json or csv (defaults to config or json)')
+@click.option('--export-all/--no-export-all', default=None,
+              help='Include all parsed log entries in JSON export (defaults to config)')
+@click.option('--slow-query-threshold', '-t', default=None, type=float,
+              help='Slow query threshold in milliseconds (defaults to config or 3000)')
+@click.option('--security-threshold', '-s', default=None, type=int,
+              help='Connection issue threshold for security alerts (defaults to config or 30)')
 @click.option('--config', '-c', type=click.Path(exists=True, readable=True),
               help='Path to configuration file (YAML)')
 def main(log_file, output, format, export_all, slow_query_threshold, security_threshold, config):
@@ -44,11 +44,12 @@ def main(log_file, output, format, export_all, slow_query_threshold, security_th
         config_obj,
         slow_query_threshold_ms=slow_query_threshold,
         security_threshold=security_threshold,
-        include_all_entries=export_all
+        include_all_entries=export_all,
+        default_export_format=format.lower() if format else None
     )
 
     # Parse the log file
-    parser = PostgreSQLLogParser(log_file)
+    parser = PostgreSQLLogParser(log_file, config=config_obj)
     parser.parse_file()
 
     # Create analyzer
@@ -60,18 +61,20 @@ def main(log_file, output, format, export_all, slow_query_threshold, security_th
 
     # Create exporter and export based on format
     exporter = LogExporter(analyzer)
+    export_format = config_obj.default_export_format.lower()
 
-    # Determine output file extension if not specified
-    if format.lower() == 'csv' and not output.endswith('.csv'):
-        # If user didn't specify extension or used default, adjust for CSV
-        if output == 'log_analysis_summary.json':
-            output = 'log_analysis_summary.csv'
+    if output is None:
+        output = f'log_analysis_summary.{export_format}'
 
     # Export to the selected format
-    if format.lower() == 'csv':
+    if export_format == 'csv':
         exporter.export_to_csv(output)
     else:
-        exporter.export_to_json(output, include_all=export_all, slow_query_threshold=slow_query_threshold)
+        exporter.export_to_json(
+            output,
+            include_all=config_obj.include_all_entries,
+            slow_query_threshold=config_obj.slow_query_threshold_ms
+        )
 
     # Render security analysis
     visualizer.render_security_analysis(config_obj.security_threshold)
